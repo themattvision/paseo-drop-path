@@ -1,4 +1,6 @@
+import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
+import { locateDroppedRpc } from "../shared/locate";
 
 // Il plugin fa il typecheck senza la libreria DOM: qui si dichiara solo ciò che serve.
 interface DomElement {
@@ -16,20 +18,38 @@ interface DomTextArea extends DomElement {
   dispatchEvent(event: unknown): boolean;
 }
 
+interface DropFile {
+  name: string;
+  size: number;
+  lastModified: number;
+}
+
+interface DropItem {
+  kind: string;
+  webkitGetAsEntry?: () => { isDirectory: boolean } | null;
+}
+
 interface DropEventLike {
   target: DomElement | null;
   isTrusted: boolean;
-  dataTransfer: { files: ArrayLike<unknown> } | null;
+  dataTransfer: { files: ArrayLike<DropFile>; items?: ArrayLike<DropItem> } | null;
   preventDefault(): void;
   stopImmediatePropagation(): void;
 }
 
+type Locate = (
+  files: { name: string; size: number; lastModified: number; directory: boolean }[],
+) => Promise<string[] | null>;
+
 declare const window: {
   paseoDesktop?: { webUtils?: { getPathForFile?: (file: unknown) => string } };
+  // Il client del plugin gira una volta per ogni host collegato: qui ciascuno registra il suo daemon.
+  __paseoDropPathLocators?: Set<Locate>;
   HTMLTextAreaElement: { prototype: object };
   Event: new (type: string, init: { bubbles: boolean }) => unknown;
   DragEvent: new (type: string, init: object) => unknown;
-  DataTransfer: new () => unknown;
+  DataTransfer: new () => { items: { add(file: unknown): unknown } };
+  setTimeout(callback: () => void, ms: number): unknown;
   addEventListener(type: "drop", listener: (event: DropEventLike) => void, capture: boolean): void;
   removeEventListener(
     type: "drop",
@@ -91,18 +111,52 @@ function insertAtCursor(textarea: DomTextArea, text: string): void {
   textarea.setSelectionRange(caret, caret);
 }
 
-// Rimanda a Paseo un drop vuoto, così azzera da solo l'overlay "rilascia qui" senza caricare nulla.
-function dispatchEmptyDrop(target: DomElement): void {
-  const emptyDrop = new window.DragEvent("drop", {
-    bubbles: true,
-    cancelable: true,
-    dataTransfer: new window.DataTransfer(),
-  });
-  (target as unknown as DomTextArea).dispatchEvent(emptyDrop);
+// Rimanda a Paseo un drop: vuoto azzera l'overlay "rilascia qui" senza caricare nulla,
+// con i file fa partire il caricamento normale.
+function dispatchDrop(target: DomElement, files: DropFile[]): void {
+  const dataTransfer = new window.DataTransfer();
+  for (const file of files) dataTransfer.items.add(file);
+  const drop = new window.DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer });
+  (target as unknown as DomTextArea).dispatchEvent(drop);
 }
 
-export function installDropPath(): () => void {
+// Va letto in modo sincrono nell'evento: dopo, il DataTransfer è vuoto.
+function describeFiles(dataTransfer: NonNullable<DropEventLike["dataTransfer"]>, files: DropFile[]) {
+  const items = Array.from(dataTransfer.items ?? []).filter((item) => item.kind === "file");
+  return files.map((file, index) => ({
+    name: file.name,
+    size: file.size,
+    lastModified: file.lastModified,
+    directory: items[index]?.webkitGetAsEntry?.()?.isDirectory === true,
+  }));
+}
+
+// Chiede a tutti i daemon collegati: risponde il primo che ha davvero quei file.
+function locateOnAnyHost(described: Parameters<Locate>[0]): Promise<string[] | null> {
+  const locators = [...(window.__paseoDropPathLocators ?? [])];
+  return new Promise((resolve) => {
+    let pending = locators.length;
+    if (pending === 0) return resolve(null);
+    window.setTimeout(() => resolve(null), 6000);
+    for (const locate of locators) {
+      locate(described)
+        .catch(() => null)
+        .then((paths) => {
+          pending -= 1;
+          if (paths) resolve(paths);
+          else if (pending === 0) resolve(null);
+        });
+    }
+  });
+}
+
+export function installDropPath(client: PluginClientContext): () => void {
   if (Platform.OS !== "web") return () => {};
+
+  const locate: Locate = (files) =>
+    client.rpc(locateDroppedRpc, { files }).then((result) => result.paths);
+  const locators = (window.__paseoDropPathLocators ??= new Set<Locate>());
+  locators.add(locate);
 
   const onDrop = (event: DropEventLike): void => {
     if (!event.isTrusted) return;
@@ -112,15 +166,31 @@ export function installDropPath(): () => void {
     if (target?.closest(EXCLUDED_SELECTOR)) return;
     const textarea = findComposerTextArea(target);
     if (!textarea) return;
-    const paths = readPaths(files);
-    if (!paths) return;
+    const desktopPaths = readPaths(files);
+    if (desktopPaths) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      insertAtCursor(textarea, formatPaths(desktopPaths));
+      if (target) dispatchDrop(target, []);
+      return;
+    }
 
+    // App desktop con percorso illeggibile: caricamento normale. Il resto è il caso browser.
+    if (window.paseoDesktop || !target || !event.dataTransfer) return;
+    const dropped = Array.from(files);
+    const described = describeFiles(event.dataTransfer, dropped);
     event.preventDefault();
     event.stopImmediatePropagation();
-    insertAtCursor(textarea, formatPaths(paths));
-    if (target) dispatchEmptyDrop(target);
+    void locateOnAnyHost(described).then((paths) => {
+      if (!paths) return dispatchDrop(target, dropped);
+      insertAtCursor(textarea, formatPaths(paths));
+      dispatchDrop(target, []);
+    });
   };
 
   window.addEventListener("drop", onDrop, true);
-  return () => window.removeEventListener("drop", onDrop, true);
+  return () => {
+    locators.delete(locate);
+    window.removeEventListener("drop", onDrop, true);
+  };
 }
