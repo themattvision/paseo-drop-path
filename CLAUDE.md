@@ -5,7 +5,7 @@ Plugin Paseo (app desktop e Paseo nel browser). Quando si trascinano file o cart
 ## Come funziona
 - `client/web.ts` registra un listener `drop` sulla finestra in fase di cattura (unico punto con globali DOM, protetto da `Platform.OS === "web"`).
 - App desktop: il percorso reale arriva da `window.paseoDesktop.webUtils.getPathForFile` (esposto dal preload Electron di Paseo). Se fallisce, il plugin NON intercetta e Paseo carica il file come prima.
-- Browser (anche PWA installata): il browser non rivela mai il percorso, solo nome, peso e data di modifica. Il client li manda con l'RPC `locate-dropped` e `server/locate.ts` ritrova il file sul disco (cartelle usuali della home fino a due livelli sotto, cartella temporanea di macOS, poi Spotlight con `mdfind`), confrontando nome, peso e mtime (tolleranza 2 s). Se nessun daemon lo trova entro 6 s, il plugin rimanda a Paseo il drop originale e parte il caricamento normale (col suo limite di 50 MB).
+- Browser (anche PWA installata): il browser non rivela mai il percorso, solo nome, peso e data di modifica. Il client li manda con l'RPC `locate-dropped` e `server/locate.ts` ritrova il file sul disco (cartelle della home a un livello, due in Downloads, Desktop, Documents, Movies, Videos, Pictures e Music, cartella temporanea, poi Spotlight con `mdfind`), confrontando nome, peso e mtime (tolleranza 2 s). Se nessun daemon lo trova entro 6 s, il plugin rimanda a Paseo il drop originale e parte il caricamento normale (col suo limite di 50 MB).
 - Il client del plugin gira una volta per ogni host collegato: ogni istanza registra il suo daemon in `window.__paseoDropPathLocators` e il drop li interroga tutti, vince il primo che trova i file.
 - Il campo di testo si trova dal DOM: `[data-testid="message-input-root"] textarea`, risalendo dal bersaglio del drop. Il valore si imposta con il setter nativo di `HTMLTextAreaElement` più un evento `input`, così React Native Web aggiorna lo stato.
 - Dopo l'inserimento il plugin rimanda a Paseo un `drop` vuoto sullo stesso bersaglio: serve ad azzerare l'overlay "rilascia qui" senza caricare nulla (il listener ignora gli eventi non fidati, `isTrusted` falso).
@@ -20,3 +20,8 @@ Plugin Paseo (app desktop e Paseo nel browser). Quando si trascinano file o cart
 - Percorso valido solo sul computer dove sta il file: con chat su un host remoto (VPS) il file non esiste lì.
 - Dopo modifiche al sorgente: `npm run typecheck` e `npm test`, poi `paseo plugin reload paseo-drop-path` (mai riavviare il daemon).
 - Il drag da Finder non è automatizzabile da script; nel browser si può provare con un drop fidato via CDP (`Input.dispatchDragEvent` con `files`).
+
+## Registro ufficiale dei plugin
+- Scheda `themattvision/drop-path` su plugins.paseo.sh, pubblicata dal 12 novembre 2026. Il codice è pubblico, quindi niente nomi di cartelle o dati personali di Matteo.
+- Gli aggiornamenti di un plugin Git NON sono automatici. Si alza `version`, si crea il tag, poi si apre una issue con il modulo «Submit a plugin» di `getpaseo/plugins` (etichetta `submission`, titolo «Update Drop path to vX.Y.Z», Source con il link al tag e il commit, sezione «Update existing listing»). Un bot apre la PR di revisione e il revisore blocca il commit approvato.
+- La scheda usa `OVERVIEW.md` e `OVERVIEW.it.md`, senza comandi di installazione né toni promozionali, altrimenti il controllo la rifiuta.

@@ -5,18 +5,20 @@ Drag a file or folder onto the Paseo message box and get its local path in the m
 ## Install
 
 ```bash
-paseo plugin add themattvision/paseo-drop-path
+paseo plugin add themattvision/drop-path
 ```
 
-Requires Paseo 0.13.0 or later, desktop app on macOS. If a drop still uploads after installing, reload the Paseo window (Cmd+R).
+Requires Paseo 0.13.0 or later. Works in the desktop app and in Paseo in the browser. If a drop still uploads after installing, reload the Paseo window (Cmd+R).
 
 ## How it behaves
 
 - One or many files and folders dropped together: one path each, separated by a space.
 - Paths with spaces are wrapped in double quotes.
 - Terminal, file explorer and file view are left alone.
-- If the path cannot be resolved, Paseo uploads the file as usual.
-- The path is the one on the machine running the app, so it is useful when the agent runs on that same Mac.
+- In the browser, which hides file paths, your connected daemons look for the file by name, size and date. Screenshots dragged from the macOS thumbnail and Photo Booth pictures work too.
+- If no computer has the file, Paseo uploads it as usual.
+- The path is the one on the computer where the file is, so the agent must run there to open it.
+- File contents are never read or sent.
 
 ## Made by
 
