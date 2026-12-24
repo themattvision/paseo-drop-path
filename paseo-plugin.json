@@ -8,7 +8,7 @@
       "description": "Trascinando un file o una cartella sul campo messaggio inserisce il percorso locale invece di caricarlo."
     }
   },
-  "media": ["assets/cover.png", "assets/demo.mp4"],
+  "media": ["assets/cover.png", "https://cdn.jsdelivr.net/gh/themattvision/paseo-drop-path@4a3606dd010d7526f07ed58a92669961ae9bd5ed/assets/demo.mp4"],
   "requirements": {
     "paseo": ">=0.13.0"
   }
