@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { readdir, stat } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { promisify } from "node:util";
 
@@ -25,21 +25,32 @@ const USUAL_FOLDERS = [
   "Asset Smanettone",
 ];
 
-// Cartelle usuali e il loro primo livello: coprono anche i file appena creati,
-// che Spotlight non ha ancora indicizzato.
+// Il file può stare in questa cartella o fino a `depth` livelli sotto.
+async function candidatesUnder(root: string, name: string, depth: number): Promise<string[]> {
+  const candidates = [join(root, name)];
+  if (depth === 0) return candidates;
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const nested = await Promise.all(
+    entries
+      // La libreria di Foto è protetta da macOS: entrarci farebbe comparire una richiesta di permesso.
+      .filter((entry) => entry.isDirectory() && !entry.name.endsWith(".photoslibrary"))
+      .map((entry) => candidatesUnder(join(root, entry.name), name, depth - 1)),
+  );
+  return candidates.concat(...nested);
+}
+
+// Copre ciò che Spotlight non trova: file appena creati, foto di Photo Booth
+// (Pictures/Libreria Photo Booth/Pictures) e file temporanei, come lo screenshot
+// trascinato dalla miniatura (TemporaryItems/NSIRD_screencaptureui_*).
 async function nearbyCandidates(name: string): Promise<string[]> {
   const home = homedir();
-  const roots = [home, ...USUAL_FOLDERS.map((folder) => join(home, folder))];
-  const candidates = roots.map((root) => join(root, name));
-  await Promise.all(
-    roots.slice(1).map(async (root) => {
-      const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-      for (const entry of entries) {
-        if (entry.isDirectory()) candidates.push(join(root, entry.name, name));
-      }
-    }),
-  );
-  return candidates;
+  const found = await Promise.all([
+    candidatesUnder(home, name, 0),
+    ...USUAL_FOLDERS.map((folder) => candidatesUnder(join(home, folder), name, 2)),
+    candidatesUnder(tmpdir(), name, 1),
+    candidatesUnder(join(tmpdir(), "TemporaryItems"), name, 1),
+  ]);
+  return found.flat();
 }
 
 async function spotlightCandidates(name: string): Promise<string[]> {
@@ -73,6 +84,8 @@ async function matches(path: string, file: Dropped): Promise<boolean> {
 // Le copie (archivio, cestino, Library) hanno spesso stesso peso e stessa data: vengono per ultime.
 function rank(path: string): number {
   const home = homedir();
+  // Copia di passaggio del browser: sparisce quando il browser si chiude.
+  if (path.includes(".scoped_dir.")) return 5;
   if (path.startsWith(join(home, ".Trash") + sep)) return 4;
   if (path.startsWith(join(home, "Library") + sep)) return 3;
   if (path.startsWith(join(home, "Archivio Agenti AI") + sep)) return 2;
@@ -98,5 +111,8 @@ async function locateOne(file: Dropped): Promise<string | null> {
 export async function locateDropped(input: LocateInput): Promise<LocateOutput> {
   const found = await Promise.all(input.files.map(locateOne));
   const paths = found.filter((path): path is string => path !== null);
-  return { paths: paths.length === input.files.length ? paths : null };
+  if (paths.length === input.files.length) return { paths };
+  const missing = input.files.filter((_, index) => found[index] === null);
+  console.warn("file non trovati su questo computer", JSON.stringify(missing));
+  return { paths: null };
 }

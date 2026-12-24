@@ -26,7 +26,8 @@
     "shared/"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test server/locate.test.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.13.0",
