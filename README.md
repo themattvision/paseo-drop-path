@@ -13,6 +13,7 @@ Requires Paseo 0.13.0 or later. Works in the desktop app and in Paseo in the bro
 ## How it behaves
 
 - One or many files and folders dropped together: one path each, separated by a space.
+- Pasting a copied file works too and, in the browser, choosing one with the attach button.
 - Paths with spaces are wrapped in double quotes.
 - Terminal, file explorer and file view are left alone.
 - In the browser, which hides file paths, your connected daemons look for the file by name, size and date. Screenshots dragged from the macOS thumbnail and Photo Booth pictures work too.

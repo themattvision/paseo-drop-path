@@ -85,7 +85,7 @@ const ATTACH_FILE_ITEMS =
   '[data-testid="message-input-attachment-menu-item-image"], [data-testid="message-input-attachment-menu-item-file"]';
 // Zone che hanno già una loro gestione dei drop: non si toccano.
 const EXCLUDED_SELECTOR =
-  '.xterm, [data-testid^="terminal"], [data-testid="workspace-explorer-sidebar"], [data-testid="workspace-file-pane"]';
+  '.xterm, [data-testid^="terminal"], [data-testid="workspace-explorer-sidebar"]';
 
 function readPaths(files: ArrayLike<unknown>): string[] | null {
   const getPath = window.paseoDesktop?.webUtils?.getPathForFile;

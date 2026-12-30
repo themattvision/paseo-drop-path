@@ -9,7 +9,9 @@ Plugin Paseo (app desktop e Paseo nel browser). Quando si trascinano file o cart
 - Il client del plugin gira una volta per ogni host collegato: ogni istanza registra il suo daemon in `window.__paseoDropPathLocators` e il drop li interroga tutti, vince il primo che trova i file.
 - Il campo si trova dal DOM risalendo dal bersaglio del drop, dentro `[data-testid="message-input-root"]`. Da Paseo 0.23 è un editor ProseMirror (`contenteditable`), a cui il percorso si passa con un evento `paste` costruito dal plugin; se l'editor non lo annulla (campo bloccato) parte il caricamento normale. La vecchia `textarea` resta gestita per i Paseo precedenti.
 - Dopo l'inserimento il plugin rimanda a Paseo un `drop` vuoto sullo stesso bersaglio: serve ad azzerare l'overlay "rilascia qui" senza caricare nulla (il listener ignora gli eventi non fidati, `isTrusted` falso).
-- Esclusi dall'intercettazione: terminale (gestisce già i percorsi), esplora file e vista file.
+- Stessa cosa quando il file si incolla nel campo (`paste`) o si sceglie dal pulsante «allega» (`change` sull'input nascosto di Paseo, solo se l'ultimo clic era sulle voci file o immagine del menu). Tutte le strade passano da `takeOver`, che alla fine restituisce l'evento a Paseo, con i file se il percorso non si trova, vuoto se è stato inserito. Un'immagine copiata negli appunti (`image.png` creata sul momento) non è un file e si carica.
+- Nell'app desktop il pulsante «allega» apre una finestra di sistema che il plugin non vede, quindi lì il file si carica ancora. Trascinare e incollare funzionano.
+- Esclusi dall'intercettazione: terminale (gestisce già i percorsi) ed esplora file.
 
 ## Trappole
 - Non esiste un'API ufficiale dei plugin per il drop o per la bozza del composer: il plugin dipende dal DOM dell'app. SINTOMO se si rompe dopo un aggiornamento di Paseo: il drop torna a caricare il file, oppure il testo non compare nel campo. Controllare che `message-input-root` esista ancora nel bundle (`app-dist/_expo/static/js/web/index-*.js`) e che il preload esponga ancora `paseoDesktop.webUtils`.
@@ -22,6 +24,9 @@ Plugin Paseo (app desktop e Paseo nel browser). Quando si trascinano file o cart
 - Percorso valido solo sul computer dove sta il file: con chat su un host remoto (VPS) il file non esiste lì.
 - Dopo modifiche al sorgente: `npm run typecheck` e `npm test`, poi `paseo plugin reload paseo-drop-path` (mai riavviare il daemon).
 - Il drag da Finder non è automatizzabile da script; nel browser si può provare con un drop fidato via CDP (`Input.dispatchDragEvent` con `files`).
+
+- TRAPPOLA, SINTOMO, le modifiche appena provate spariscono e gira la versione vecchia: sul Mac mini il giro di `paseo-setup` ogni 30 minuti mette in stash ciò che non è committato. Commit prima delle prove lunghe, altrimenti `git stash pop`.
+- Il controllo quotidiano di `paseo-setup` (`prova_web.py`) prova dal vivo il pulsante «allega» a ogni nuova versione web di Paseo e apre da solo una chat se il percorso non compare più.
 
 ## Registro ufficiale dei plugin
 - Scheda `themattvision/drop-path` su plugins.paseo.sh, pubblicata dal 12 novembre 2026. Il codice è pubblico, quindi niente nomi di cartelle o dati personali di Matteo.
