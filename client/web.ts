@@ -5,17 +5,18 @@ import { locateDroppedRpc } from "../shared/locate";
 // Il plugin fa il typecheck senza la libreria DOM: qui si dichiara solo ciò che serve.
 interface DomElement {
   parentElement: DomElement | null;
+  textContent: string | null;
   closest(selector: string): DomElement | null;
   querySelector(selector: string): DomElement | null;
+  focus(): void;
+  dispatchEvent(event: unknown): boolean;
 }
 
 interface DomTextArea extends DomElement {
   value: string;
   selectionStart: number;
   selectionEnd: number;
-  focus(): void;
   setSelectionRange(start: number, end: number): void;
-  dispatchEvent(event: unknown): boolean;
 }
 
 interface DropFile {
@@ -48,7 +49,11 @@ declare const window: {
   HTMLTextAreaElement: { prototype: object };
   Event: new (type: string, init: { bubbles: boolean }) => unknown;
   DragEvent: new (type: string, init: object) => unknown;
-  DataTransfer: new () => { items: { add(file: unknown): unknown } };
+  ClipboardEvent: new (type: string, init: object) => unknown;
+  DataTransfer: new () => {
+    items: { add(file: unknown): unknown };
+    setData(format: string, data: string): void;
+  };
   setTimeout(callback: () => void, ms: number): unknown;
   addEventListener(type: "drop", listener: (event: DropEventLike) => void, capture: boolean): void;
   removeEventListener(
@@ -58,7 +63,9 @@ declare const window: {
   ): void;
 };
 
-const COMPOSER_SELECTOR = '[data-testid="message-input-root"]';
+// Il campo è un editor ProseMirror; nelle versioni di Paseo più vecchie era una textarea.
+const COMPOSER_SELECTOR =
+  '[data-testid="message-input-root"] [contenteditable="true"], [data-testid="message-input-root"] textarea';
 // Zone che hanno già una loro gestione dei drop: non si toccano.
 const EXCLUDED_SELECTOR =
   '.xterm, [data-testid^="terminal"], [data-testid="workspace-explorer-sidebar"], [data-testid="workspace-file-pane"]';
@@ -83,17 +90,32 @@ function formatPaths(paths: string[]): string {
   return paths.map((path) => (/\s/.test(path) ? `"${path}"` : path)).join(" ");
 }
 
-function findComposerTextArea(target: DomElement | null): DomTextArea | null {
+function findComposer(target: DomElement | null): DomElement | null {
   let node: DomElement | null = target;
   while (node) {
-    const root = node.querySelector(COMPOSER_SELECTOR);
-    if (root) return root.querySelector("textarea") as DomTextArea | null;
+    const field = node.querySelector(COMPOSER_SELECTOR);
+    if (field) return field;
     node = node.parentElement;
   }
   return null;
 }
 
-function insertAtCursor(textarea: DomTextArea, text: string): void {
+// Falso se Paseo non ha accettato il testo: in quel caso si torna al caricamento normale.
+function insertAtCursor(field: DomElement, text: string): boolean {
+  if ("value" in field) {
+    insertInTextArea(field as DomTextArea, text);
+    return true;
+  }
+  // L'editor inserisce da sé, nel punto del cursore, il testo di un evento "paste" e lo annulla.
+  const clipboardData = new window.DataTransfer();
+  clipboardData.setData("text/plain", `${/\S$/.test(field.textContent ?? "") ? " " : ""}${text} `);
+  const paste = new window.ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData });
+  const accepted = !field.dispatchEvent(paste);
+  if (accepted) field.focus();
+  return accepted;
+}
+
+function insertInTextArea(textarea: DomTextArea, text: string): void {
   const { value, selectionStart, selectionEnd } = textarea;
   const start = Math.min(selectionStart, selectionEnd);
   const end = Math.max(selectionStart, selectionEnd);
@@ -117,7 +139,7 @@ function dispatchDrop(target: DomElement, files: DropFile[]): void {
   const dataTransfer = new window.DataTransfer();
   for (const file of files) dataTransfer.items.add(file);
   const drop = new window.DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer });
-  (target as unknown as DomTextArea).dispatchEvent(drop);
+  target.dispatchEvent(drop);
 }
 
 // Va letto in modo sincrono nell'evento: dopo, il DataTransfer è vuoto.
@@ -164,27 +186,26 @@ export function installDropPath(client: PluginClientContext): () => void {
     if (!files || files.length === 0) return;
     const target = event.target;
     if (target?.closest(EXCLUDED_SELECTOR)) return;
-    const textarea = findComposerTextArea(target);
-    if (!textarea) return;
+    const field = findComposer(target);
+    if (!target || !field) return;
     const desktopPaths = readPaths(files);
     if (desktopPaths) {
+      if (!insertAtCursor(field, formatPaths(desktopPaths))) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      insertAtCursor(textarea, formatPaths(desktopPaths));
-      if (target) dispatchDrop(target, []);
+      dispatchDrop(target, []);
       return;
     }
 
     // App desktop con percorso illeggibile: caricamento normale. Il resto è il caso browser.
-    if (window.paseoDesktop || !target || !event.dataTransfer) return;
+    if (window.paseoDesktop || !event.dataTransfer) return;
     const dropped = Array.from(files);
     const described = describeFiles(event.dataTransfer, dropped);
     event.preventDefault();
     event.stopImmediatePropagation();
     void locateOnAnyHost(described).then((paths) => {
-      if (!paths) return dispatchDrop(target, dropped);
-      insertAtCursor(textarea, formatPaths(paths));
-      dispatchDrop(target, []);
+      const inserted = paths !== null && insertAtCursor(field, formatPaths(paths));
+      dispatchDrop(target, inserted ? [] : dropped);
     });
   };
 
